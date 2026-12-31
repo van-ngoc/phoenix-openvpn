@@ -1,0 +1,318 @@
+// Phoenix OpenVPN — application native Phoenix-Lang.
+// OpenVPN 3 Linux assure le tunnel et l'authentification.
+import "frontend.phx";
+import "backend.phx";
+
+fn number_at(value : str, start : int) -> int {
+    let index : int = start;
+    let total : int = 0;
+    while (index < STR.LEN(value)) {
+        let c : int = STR.BYTE(value, index);
+        if (c < 48 || c > 57) { return total; }
+        total = total * 10 + c - 48;
+        index = index + 1;
+    }
+    return total;
+}
+
+fn separator(value : str) -> int {
+    let index : int = 0;
+    while (index < STR.LEN(value)) {
+        if (STR.BYTE(value, index) == 32) { return index; }
+        index = index + 1;
+    }
+    return index;
+}
+
+fn traffic() -> str {
+    system("awk -F: '/^[[:space:]]*(tun|tap)[[:alnum:]_]*:/ {gsub(/^ +/,\"\",$2); split($2,a,/ +/); rx+=a[1]; tx+=a[9]} END {printf \"%.0f %.0f\",rx%1000000000,tx%1000000000}' /proc/net/dev > state/traffic");
+    return File.read_json("state/traffic");
+}
+
+fn main() -> int {
+    if (Phoenix.Backend.init() != 0) { return 1; }
+    if (win_init("Phoenix OpenVPN", 1120, 820) < 0) {
+        printf("Impossible d'ouvrir la fenetre graphique.\n");
+        return 1;
+    }
+    Phoenix.Backend.scan();
+    let page : int = 0;
+    let mode : int = number_at(Phoenix.Backend.first_line(File.read_json("state/mode")), 0);
+    if (mode < 0 || mode > 2) { mode = 0; }
+    let state : int = 1;
+    let internet : int = 1;
+    let route : int = 1;
+    let ipv6 : int = 1;
+    let connectivity : str = "inconnu";
+    let message : str = "Bienvenue. Choisissez un profil .ovpn pour commencer.";
+    let pending : int = 0;
+    let last_poll : int = -5000;
+    let last_scan : int = 0;
+    let scroll : int = 0;
+    let last_rx : int = 0;
+    let last_tx : int = 0;
+    let down : int = 0;
+    let up : int = 0;
+    let down1 : int = 0;
+    let down2 : int = 0;
+    let down3 : int = 0;
+    let up1 : int = 0;
+    let up2 : int = 0;
+    let up3 : int = 0;
+    let last_traffic : int = 0;
+    let has_sample : int = 0;
+    while (win_poll_events() != 0) {
+        let now : int = win_time_ms();
+        if (now - last_poll > 4000) {
+            state = Phoenix.Backend.status();
+            if (page == 2 || mode > 0) {
+                route = Phoenix.Backend.route_ok();
+            }
+            if (page == 2 || mode == 2) {
+                ipv6 = Phoenix.Backend.ipv6_safe();
+            }
+            if (page == 2) {
+                internet = Phoenix.Backend.internet_enabled();
+                connectivity = Phoenix.Backend.connectivity();
+            }
+            last_poll = now;
+        }
+        if (page == 1 && now - last_scan > 30000) {
+            Phoenix.Backend.scan();
+            last_scan = now;
+        }
+        if (pending > 0) {
+            let code : str = Phoenix.Backend.action_code();
+            if (STR.EQ(code, "running") == 0 && STR.LEN(code) > 0) {
+                if (STR.EQ(code, "0") != 0) {
+                    if (pending == 1 || pending == 2) { message = "Profil selectionne. Cliquez sur Charger le profil."; }
+                    if (pending == 3) {
+                        Phoenix.Backend.commit_profile();
+                        message = "Profil importe dans OpenVPN 3.";
+                    }
+                    if (pending == 4) { message = "Demande de connexion terminee."; }
+                    if (pending == 5) { message = "Session mise en pause."; }
+                    if (pending == 6) { message = "Session reprise."; }
+                    if (pending == 7) { message = "Session deconnectee."; }
+                    if (pending == 8) { message = "Reseau NetworkManager desactive."; }
+                    if (pending == 9) { message = "Reseau NetworkManager reactive."; }
+                } else if (STR.EQ(code, "127") != 0 || Phoenix.Backend.installed() != 0) {
+                    message = "Client openvpn3 introuvable. Installez openvpn3.";
+                } else {
+                    message = "Action annulee ou echouee. Voir Aide > Diagnostic.";
+                }
+                pending = 0;
+                state = Phoenix.Backend.status();
+            }
+        }
+        if (now - last_traffic > 1000) {
+            let data : str = traffic();
+            let cut : int = separator(data);
+            let rx : int = number_at(data, 0);
+            let tx : int = number_at(data, cut + 1);
+            if (has_sample != 0) {
+                let elapsed : int = now - last_traffic;
+                if (elapsed < 1) { elapsed = 1; }
+                down3 = down2;
+                down2 = down1;
+                down1 = down;
+                up3 = up2;
+                up2 = up1;
+                up1 = up;
+                down = rx - last_rx;
+                up = tx - last_tx;
+                if (down < 0) { down = down + 1000000000; }
+                if (up < 0) { up = up + 1000000000; }
+                down = (down / elapsed) * 1000 + ((down % elapsed) * 1000) / elapsed;
+                up = (up / elapsed) * 1000 + ((up % elapsed) * 1000) / elapsed;
+                if (down < 0) { down = 0; }
+                if (up < 0) { up = 0; }
+            }
+            last_rx = rx;
+            last_tx = tx;
+            has_sample = 1;
+            last_traffic = now;
+        }
+
+        let width : int = win_w();
+        let height : int = win_h();
+        let x : int = 232;
+        let w : int = width - 260;
+        let display_state : int = state;
+        if (state == 3 && mode > 0 && route != 0) { display_state = 6; }
+        if (state == 3 && mode == 2 && ipv6 != 0) { display_state = 6; }
+        win_clear(0xFF0D1726);
+        page = Phoenix.Frontend.sidebar(width, height, page);
+        Phoenix.Frontend.status(x + w - 158, 33, display_state);
+
+        if (page == 0) {
+            win_text(x, 29, "Tableau de bord", 0xFFF4FAFE, 2);
+            win_text(x, 62, "Etat du tunnel et trafic local", 0xFF91A9C0, 1);
+            Phoenix.Frontend.hero(x, 101, w, display_state);
+            Phoenix.Frontend.card(x, 296, w, 185);
+            win_text(x + 22, 319, "SESSION OPENVPN 3", 0xFFA8BDCF, 1);
+            let name : str = Phoenix.Backend.profile();
+            if (STR.LEN(name) > 0) {
+                win_text(x + 22, 346, name, 0xFFF0F7FC, 1);
+            } else {
+                win_text(x + 22, 346, "Aucun profil charge", 0xFFF0F7FC, 1);
+            }
+            win_line(x + 22, 381, x + w - 22, 381, 1, 0xFF354B60);
+            let bw : int = (w - 68) / 4;
+            if (Phoenix.Frontend.action(x + 22, 405, bw, "Connecter", 1) != 0 && pending == 0) {
+                if (STR.LEN(name) == 0) { message = "Chargez d'abord un profil .ovpn."; }
+                else if (state == 3) { message = "Le VPN est deja connecte."; }
+                else if (Phoenix.Backend.connect() != 0) { pending = 4; }
+            }
+            if (Phoenix.Frontend.action(x + 30 + bw, 405, bw, "Pause / Stop", 0) != 0 && pending == 0) {
+                if (state == 3 && Phoenix.Backend.pause() != 0) { pending = 5; }
+                else { message = "Aucune session connectee a mettre en pause."; }
+            }
+            if (Phoenix.Frontend.action(x + 38 + bw * 2, 405, bw, "Reprendre", 0) != 0 && pending == 0) {
+                if (state == 4 && Phoenix.Backend.resume() != 0) { pending = 6; }
+                else { message = "Aucune session en pause."; }
+            }
+            if (Phoenix.Frontend.action(x + 46 + bw * 3, 405, bw, "Deconnecter", 2) != 0 && pending == 0) {
+                if (state == 2 || state == 3 || state == 4) {
+                    if (Phoenix.Backend.disconnect() != 0) { pending = 7; }
+                } else { message = "Aucune session a deconnecter."; }
+            }
+            win_text(x + 22, 457, "Les commandes restent locales a cet utilisateur.", 0xFF91A9C0, 1);
+            win_text(x, 506, "Trafic en temps reel", 0xFFF0F7FC, 2);
+            win_text(x + w - 188, 512, "INTERFACES TUN / TAP", 0xFF91A9C0, 1);
+            let metric_w : int = (w - 16) / 2;
+            Phoenix.Frontend.metric(x, 544, metric_w, "TELECHARGEMENT", down, down1, down2, down3, 0xFF35D5AD);
+            Phoenix.Frontend.metric(x + metric_w + 16, 544, metric_w, "ENVOI", up, up1, up2, up3, 0xFF6DA9F8);
+            Phoenix.Frontend.card(x, 698, w, 80);
+            win_text(x + 20, 709, "Telechargement", 0xFFACC0D2, 1);
+            Phoenix.Frontend.throughput_bar(x + 160, 713, w - 182, down, 0xFF35D5AD);
+            win_text(x + 20, 732, "Envoi", 0xFFACC0D2, 1);
+            Phoenix.Frontend.throughput_bar(x + 160, 736, w - 182, up, 0xFF6DA9F8);
+            win_text(x + 20, 755, "Debit VPN total", 0xFFACC0D2, 1);
+            Phoenix.Frontend.throughput_bar(x + 160, 759, w - 182, down + up, 0xFFF0BE69);
+        }
+
+        if (page == 1) {
+            win_text(x, 29, "Profils VPN", 0xFFF4FAFE, 2);
+            win_text(x, 62, "Fichiers .ovpn locaux et import OpenVPN 3", 0xFF91A9C0, 1);
+            Phoenix.Frontend.card(x, 101, w, 174);
+            win_text(x + 22, 124, "PROFIL SELECTIONNE", 0xFFA8BDCF, 1);
+            let selected : str = Phoenix.Backend.selected();
+            if (STR.LEN(selected) == 0) { selected = "Aucun fichier selectionne"; }
+            let shown : str = selected;
+            if (STR.LEN(shown) > 77) { shown = STR.SLICE(shown, 0, 77); }
+            win_text(x + 22, 157, shown, 0xFFF0F7FC, 1);
+            let bw : int = (w - 60) / 3;
+            if (Phoenix.Frontend.action(x + 22, 202, bw, "Choisir fichier", 0) != 0 && pending == 0) {
+                if (Phoenix.Backend.choose_file() != 0) { pending = 1; }
+            }
+            if (Phoenix.Frontend.action(x + 30 + bw, 202, bw, "Saisir chemin", 0) != 0 && pending == 0) {
+                if (Phoenix.Backend.enter_path() != 0) { pending = 2; }
+            }
+            if (Phoenix.Frontend.action(x + 38 + bw * 2, 202, bw, "Charger le profil", 1) != 0 && pending == 0) {
+                if (STR.LEN(Phoenix.Backend.selected()) == 0) { message = "Selectionnez un fichier .ovpn."; }
+                else if (Phoenix.Backend.import_selected() != 0) { pending = 3; }
+            }
+            Phoenix.Frontend.card(x, 295, w, 425);
+            win_text(x + 22, 319, "PROFILS LOCAUX DETECTES", 0xFFA8BDCF, 1);
+            win_text(x + 22, 347, "Documents, Telechargements et configuration Phoenix", 0xFF91A9C0, 1);
+            if (Phoenix.Frontend.action(x + w - 167, 316, 145, "Rechercher", 0) != 0) {
+                Phoenix.Backend.scan(); scroll = 0; message = "Recherche locale actualisee.";
+            }
+            let wheel : int = win_scroll_y();
+            if (wheel < 0) { scroll = scroll + 1; }
+            if (wheel > 0 && scroll > 0) { scroll = scroll - 1; }
+            if (Phoenix.Frontend.action(x + w - 105, 669, 36, "^", 0) != 0 && scroll > 0) { scroll = scroll - 1; }
+            if (Phoenix.Frontend.action(x + w - 61, 669, 36, "v", 0) != 0) { scroll = scroll + 1; }
+            if (scroll > 25) { scroll = 25; }
+            let list : str = Phoenix.Backend.discovered();
+            let row : int = 0;
+            while (row < 5) {
+                let path : str = Phoenix.Backend.line_at(list, row + scroll);
+                if (STR.LEN(path) > 0) {
+                    let is_selected : int = STR.EQ(path, Phoenix.Backend.selected());
+                    if (Phoenix.Frontend.profile_row(x + 22, 385 + row * 54, w - 44, path, is_selected) != 0) {
+                        Phoenix.Backend.select(path);
+                        message = "Profil selectionne. Cliquez sur Charger le profil.";
+                    }
+                }
+                row = row + 1;
+            }
+            if (STR.LEN(list) == 0) {
+                win_text(x + 30, 421, "Aucun fichier .ovpn trouve dans ces dossiers.", 0xFF91A9C0, 1);
+            }
+        }
+
+        if (page == 2) {
+            win_text(x, 29, "Reseau et modes", 0xFFF4FAFE, 2);
+            win_text(x, 62, "Verification des routes et controle NetworkManager", 0xFF91A9C0, 1);
+            Phoenix.Frontend.card(x, 101, w, 224);
+            win_text(x + 22, 124, "MODE DE SURVEILLANCE", 0xFFA8BDCF, 1);
+            let mw : int = (w - 60) / 3;
+            if (Phoenix.Frontend.action(x + 22, 160, mw, "Basique", mode == 0) != 0) { mode = 0; File.write_blob("state/mode", "0"); last_poll = -5000; }
+            if (Phoenix.Frontend.action(x + 30 + mw, 160, mw, "Moyen", mode == 1) != 0) { mode = 1; File.write_blob("state/mode", "1"); last_poll = -5000; }
+            if (Phoenix.Frontend.action(x + 38 + mw * 2, 160, mw, "Strict", mode == 2) != 0) { mode = 2; File.write_blob("state/mode", "2"); last_poll = -5000; }
+            if (mode == 0) {
+                win_text(x + 22, 224, "Basique : etat de session OpenVPN 3 uniquement.", 0xFFC9D8E5, 1);
+            }
+            if (mode == 1) {
+                win_text(x + 22, 224, "Moyen : controle aussi la route IPv4 via le VPN.", 0xFFC9D8E5, 1);
+            }
+            if (mode == 2) {
+                win_text(x + 22, 224, "Strict : audit IPv4 et IPv6; aucun pare-feu automatique.", 0xFFC9D8E5, 1);
+            }
+            win_text(x + 22, 279, "Les modes ne changent pas la configuration du serveur VPN.", 0xFF91A9C0, 1);
+            Phoenix.Frontend.card(x, 345, w, 185);
+            win_text(x + 22, 368, "ETAT RESEAU", 0xFFA8BDCF, 1);
+            if (internet == 0) { win_text(x + 22, 402, "NetworkManager : actif", 0xFF40D4AF, 1); }
+            else { win_text(x + 22, 402, "NetworkManager : inactif ou indisponible", 0xFFFFB86B, 1); }
+            if (route == 0) { win_text(x + 22, 429, "Route IPv4 par le VPN : oui", 0xFF40D4AF, 1); }
+            else { win_text(x + 22, 429, "Route IPv4 par le VPN : non", 0xFFFFB86B, 1); }
+            if (mode == 2) {
+                if (ipv6 == 0) { win_text(x + 22, 456, "Route IPv6 : dans le VPN ou absente", 0xFF40D4AF, 1); }
+                else { win_text(x + 22, 456, "Route IPv6 hors VPN detectee", 0xFFFF7272, 1); }
+            }
+            win_text(x + 22, 493, "Connectivite NM :", 0xFF91A9C0, 1);
+            win_text(x + 176, 493, connectivity, 0xFFE7F2F9, 1);
+            Phoenix.Frontend.card(x, 550, w, 165);
+            win_text(x + 22, 573, "CONTROLE INTERNET", 0xFFA8BDCF, 1);
+            win_text(x + 22, 604, "Couper le reseau ferme aussi la connexion VPN.", 0xFFC9D8E5, 1);
+            if (Phoenix.Frontend.action(x + 22, 649, 210, "Couper Internet", 2) != 0 && pending == 0) {
+                if (Phoenix.Backend.internet_off() != 0) { pending = 8; }
+            }
+            if (Phoenix.Frontend.action(x + 245, 649, 210, "Retablir Internet", 1) != 0 && pending == 0) {
+                if (Phoenix.Backend.internet_on() != 0) { pending = 9; }
+            }
+            win_text(x + 22, 737, "Strict = audit des routes, sans garantie de blocage hors VPN.", 0xFFFFB86B, 1);
+        }
+
+        if (page == 3) {
+            win_text(x, 29, "Aide et diagnostic", 0xFFF4FAFE, 2);
+            win_text(x, 62, "Informations locales pour comprendre la connexion", 0xFF91A9C0, 1);
+            Phoenix.Frontend.card(x, 101, w, 520);
+            win_text(x + 22, 128, "GUIDE RAPIDE", 0xFFA8BDCF, 1);
+            win_text(x + 22, 169, "1. Obtenez un fichier .ovpn de votre operateur VPN.", 0xFFE7F2F9, 1);
+            win_text(x + 22, 202, "2. Choisissez-le dans Profils VPN puis chargez-le.", 0xFFE7F2F9, 1);
+            win_text(x + 22, 235, "3. Cliquez sur Connecter dans le Tableau de bord.", 0xFFE7F2F9, 1);
+            win_text(x + 22, 268, "4. Verifiez l'etat : Client connected.", 0xFFE7F2F9, 1);
+            win_line(x + 22, 313, x + w - 22, 313, 1, 0xFF354B60);
+            win_text(x + 22, 339, "Un proxy HTTP/SOCKS n'est pas un profil OpenVPN.", 0xFFACC0D2, 1);
+            win_text(x + 22, 371, "Les profils locaux ne sont valides qu'apres import OpenVPN 3.", 0xFFACC0D2, 1);
+            win_text(x + 22, 403, "Les debits representent les interfaces tun/tap visibles.", 0xFFACC0D2, 1);
+            win_text(x + 22, 435, "Le mode strict ne constitue pas un kill switch.", 0xFFFFB86B, 1);
+            if (Phoenix.Frontend.action(x + 22, 534, 210, "Voir diagnostic", 0) != 0) { Phoenix.Backend.show_diagnostic(); }
+            if (Phoenix.Frontend.action(x + 245, 534, 210, "Chercher dans l'aide", 1) != 0) { Phoenix.Backend.search_help(); }
+        }
+
+        win_line(x, 787, x + w, 787, 1, 0xFF304158);
+        if (pending > 0) { win_text(x, 797, "Operation en cours...", 0xFFFFD397, 1); }
+        else {
+            let footer : str = message;
+            if (STR.LEN(footer) > 95) { footer = STR.SLICE(footer, 0, 95); }
+            win_text(x, 797, footer, 0xFFACC0D2, 1);
+        }
+        win_present();
+    }
+    win_close();
+    return 0;
+}

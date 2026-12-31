@@ -1,0 +1,200 @@
+// Adaptateur Phoenix-Lang pour OpenVPN 3 Linux et les outils locaux.
+// Toutes les commandes passent des arguments fixes ou des variables shell citees.
+module Phoenix.Backend {
+    pub fn first_line(value : str) -> str {
+        let i : int = 0;
+        while (i < STR.LEN(value)) {
+            let c : int = STR.BYTE(value, i);
+            if (c == 10 || c == 13) { return STR.SLICE(value, 0, i); }
+            i = i + 1;
+        }
+        return value;
+    }
+
+    pub fn contains(value : str, needle : str) -> int {
+        let i : int = 0;
+        let n : int = STR.LEN(needle);
+        while (i + n <= STR.LEN(value)) {
+            if (STR.EQ(STR.SLICE(value, i, n), needle) != 0) { return 1; }
+            i = i + 1;
+        }
+        return 0;
+    }
+
+    pub fn init() -> int {
+        let rc : int = system("umask 077; mkdir -p state/profiles; chmod 700 state state/profiles");
+        if (rc != 0) { return rc; }
+        if (STR.LEN(File.read_json("state/action-log")) == 0) {
+            File.write_blob("state/action-log", "Aucune action pour le moment.");
+        }
+        return 0;
+    }
+
+    pub fn installed() -> int {
+        return system("command -v openvpn3 >/dev/null 2>&1");
+    }
+
+    pub fn profile() -> str {
+        return first_line(File.read_json("state/profile-name"));
+    }
+
+    pub fn selected() -> str {
+        return first_line(File.read_json("state/selected-path"));
+    }
+
+    pub fn status() -> int {
+        // 0 absent, 1 aucune session, 2 en attente, 3 connecte, 4 pause, 5 erreur.
+        if (installed() != 0) { return 0; }
+        if (STR.LEN(profile()) == 0) { return 1; }
+        let rc : int = system("openvpn3 sessions-list > state/sessions.txt 2>state/list-error.txt");
+        if (rc != 0) { return 5; }
+        system("n=$(cat state/profile-name); awk -v n=\"$n\" 'index($0, \"Config name: \" n) {found=1} found && /Status:/ {print; exit}' state/sessions.txt > state/status-line");
+        let line : str = File.read_json("state/status-line");
+        if (contains(line, "Client connected") != 0) { return 3; }
+        if (contains(line, "Paused") != 0 || contains(line, "paused") != 0) { return 4; }
+        if (STR.LEN(line) > 0) { return 2; }
+        return 1;
+    }
+
+    pub fn route_ok() -> int {
+        return system("ip route get 1.1.1.1 2>/dev/null | grep -Eq 'dev (tun|tap)[[:alnum:]_]*([[:space:]]|$)'");
+    }
+
+    pub fn ipv6_safe() -> int {
+        return system("r=$(ip -6 route get 2606:4700:4700::1111 2>/dev/null) || exit 0; printf '%s' \"$r\" | grep -Eq 'dev (tun|tap)[[:alnum:]_]*([[:space:]]|$)'");
+    }
+
+    pub fn internet_enabled() -> int {
+        return system("nmcli networking 2>/dev/null | grep -qx enabled");
+    }
+
+    pub fn connectivity() -> str {
+        system("nmcli -g CONNECTIVITY general > state/connectivity 2>/dev/null");
+        let value : str = first_line(File.read_json("state/connectivity"));
+        if (STR.LEN(value) == 0) { return "indisponible"; }
+        return value;
+    }
+
+    pub fn scan() -> int {
+        return system("find \"$HOME/Documents\" \"$HOME/Downloads\" \"$HOME/.config/phoenix-openvpn\" -maxdepth 3 -type f -iname '*.ovpn' 2>/dev/null | head -n 30 > state/discovered");
+    }
+
+    pub fn discovered() -> str {
+        return File.read_json("state/discovered");
+    }
+
+    pub fn line_at(value : str, target : int) -> str {
+        let row : int = 0;
+        let start : int = 0;
+        let i : int = 0;
+        while (i < STR.LEN(value)) {
+            if (STR.BYTE(value, i) == 10) {
+                if (row == target) { return STR.SLICE(value, start, i - start); }
+                row = row + 1;
+                start = i + 1;
+            }
+            i = i + 1;
+        }
+        if (row == target && start < STR.LEN(value)) {
+            return STR.SLICE(value, start, STR.LEN(value) - start);
+        }
+        return "";
+    }
+
+    pub fn select(path : str) -> int {
+        if (STR.LEN(path) == 0) { return 0; }
+        return File.write_blob("state/selected-path", path);
+    }
+
+    pub fn begin() -> int {
+        File.write_blob("state/action-log", "");
+        return File.write_blob("state/action-code", "running");
+    }
+
+    pub fn action_code() -> str {
+        return first_line(File.read_json("state/action-code"));
+    }
+
+    pub fn action_log() -> str {
+        return first_line(File.read_json("state/action-log"));
+    }
+
+    pub fn choose_file() -> int {
+        begin();
+        return System.execute("out=$(zenity --file-selection --title='Profil OpenVPN' --file-filter='*.ovpn' 2>state/action-log); rc=$?; if [ $rc -eq 0 ] && [ -n \"$out\" ]; then printf '%s' \"$out\" >state/selected-path; fi; printf '%s' \"$rc\" >state/action-code", 1);
+    }
+
+    pub fn enter_path() -> int {
+        begin();
+        return System.execute("out=$(zenity --entry --title='Chemin du profil .ovpn' 2>state/action-log); rc=$?; if [ $rc -eq 0 ] && [ -n \"$out\" ]; then printf '%s' \"$out\" >state/selected-path; fi; printf '%s' \"$rc\" >state/action-code", 1);
+    }
+
+    pub fn import_selected() -> int {
+        begin();
+        if (installed() != 0) {
+            File.write_blob("state/action-log", "Client openvpn3 introuvable dans le PATH.");
+            File.write_blob("state/action-code", "127");
+            return 1;
+        }
+        if (system("p=$(cat state/selected-path); case \"$p\" in *.[oO][vV][pP][nN]) test -f \"$p\" ;; *) exit 1 ;; esac") != 0) {
+            File.write_blob("state/action-log", "Fichier .ovpn invalide ou introuvable.");
+            File.write_blob("state/action-code", "1");
+            return 1;
+        }
+        if (system("p=$(cat state/selected-path); printf 'Phoenix-%s' \"$(sha256sum -- \"$p\" | cut -c1-12)\" >state/pending-name") != 0) {
+            File.write_blob("state/action-code", "1");
+            return 1;
+        }
+        if (system("p=$(cat state/selected-path); n=$(cat state/pending-name); cp -- \"$p\" \"state/profiles/$n.ovpn\" && chmod 600 \"state/profiles/$n.ovpn\"") != 0) {
+            File.write_blob("state/action-code", "1");
+            return 1;
+        }
+        if (system("n=$(cat state/pending-name); openvpn3 configs-list 2>/dev/null | grep -Fq \"$n\"") == 0) {
+            File.write_blob("state/action-code", "0");
+            return 1;
+        }
+        return System.execute("n=$(cat state/pending-name); openvpn3 config-import --config \"state/profiles/$n.ovpn\" --name \"$n\" --persistent >state/action-log 2>&1; printf '%s' \"$?\" >state/action-code", 1);
+    }
+
+    pub fn commit_profile() -> int {
+        return system("cp -- state/pending-name state/profile-name && chmod 600 state/profile-name");
+    }
+
+    pub fn connect() -> int {
+        begin();
+        return System.execute("n=$(cat state/profile-name); openvpn3 session-start --config \"$n\" >state/action-log 2>&1; printf '%s' \"$?\" >state/action-code", 1);
+    }
+
+    pub fn pause() -> int {
+        begin();
+        return System.execute("n=$(cat state/profile-name); openvpn3 session-manage --config \"$n\" --pause >state/action-log 2>&1; printf '%s' \"$?\" >state/action-code", 1);
+    }
+
+    pub fn resume() -> int {
+        begin();
+        return System.execute("n=$(cat state/profile-name); openvpn3 session-manage --config \"$n\" --resume >state/action-log 2>&1; printf '%s' \"$?\" >state/action-code", 1);
+    }
+
+    pub fn disconnect() -> int {
+        begin();
+        return System.execute("n=$(cat state/profile-name); openvpn3 session-manage --config \"$n\" --disconnect >state/action-log 2>&1; printf '%s' \"$?\" >state/action-code", 1);
+    }
+
+    pub fn internet_off() -> int {
+        begin();
+        return System.execute("zenity --question --text='Couper le reseau NetworkManager ?' && nmcli networking off >state/action-log 2>&1; printf '%s' \"$?\" >state/action-code", 1);
+    }
+
+    pub fn internet_on() -> int {
+        begin();
+        return System.execute("nmcli networking on >state/action-log 2>&1; printf '%s' \"$?\" >state/action-code", 1);
+    }
+
+    pub fn show_diagnostic() -> int {
+        return System.execute("zenity --text-info --title='Journal Phoenix OpenVPN' --filename=state/action-log 2>/dev/null", 1);
+    }
+
+    pub fn search_help() -> int {
+        return System.execute("q=$(zenity --entry --title='Chercher dans l aide') || exit 0; grep -iF -- \"$q\" README.md | head -n 20 >state/help-results; zenity --text-info --filename=state/help-results", 1);
+    }
+}
