@@ -1,0 +1,188 @@
+// Interface de Phoenix OpenVPN, construite avec les modules phxc/Engine.
+import "Engine/DesignSystem.phx";
+import "Engine/UIComponents.phx";
+import "Engine/StatusPillUI.phx";
+import "Engine/Typography.phx";
+import "Engine/Icons.phx";
+import "Engine/Charts.phx";
+
+module Phoenix.Frontend {
+    pub fn sidebar(width : int, height : int, page : int) -> int {
+        win_rect(0, 0, 204, height, 0xFF111D2D);
+        win_line(203, 0, 203, height, 1, 0xFF304158);
+        win_rounded_rect(24, 28, 38, 38, 10, 0xFF17B89E);
+        win_ring(43, 47, 10, 2, 0xFFFFFFFF);
+        win_line(43, 43, 43, 52, 2, 0xFFFFFFFF);
+        win_text(72, 30, "PHOENIX", 0xFFF2F7FC, 2);
+        win_text(72, 54, "OPENVPN", 0xFF75D6C7, 1);
+        win_line(22, 93, 182, 93, 1, 0xFF304158);
+        win_text(25, 115, "ESPACE DE TRAVAIL", 0xFF7890A9, 1);
+        if (page == 0) {
+            win_rounded_rect(18, 145, 169, 41, 9, 0xFF213E4C);
+            win_rect(18, 153, 3, 25, 0xFF20C6A7);
+        }
+        win_ring(40, 165, 7, 2, 0xFF6CE0CC);
+        win_text(57, 158, "Vue generale", 0xFFFFFFFF, 1);
+        if (page == 1) {
+            win_rounded_rect(18, 198, 169, 41, 9, 0xFF213E4C);
+            win_rect(18, 206, 3, 25, 0xFF20C6A7);
+        }
+        Engine.Icons.draw_plus(40, 222, 7, 0xFF90A7BE);
+        win_text(57, 216, "Profil VPN", 0xFF9BB0C3, 1);
+        if (page == 2) {
+            win_rounded_rect(18, 251, 169, 41, 9, 0xFF213E4C);
+            win_rect(18, 259, 3, 25, 0xFF20C6A7);
+        }
+        Engine.Icons.draw_arrow_right(40, 268, 7, 0xFF90A7BE);
+        win_text(57, 261, "Reseau", 0xFF9BB0C3, 1);
+        if (page == 3) {
+            win_rounded_rect(18, 304, 169, 41, 9, 0xFF213E4C);
+            win_rect(18, 312, 3, 25, 0xFF20C6A7);
+        }
+        win_ring(40, 324, 8, 2, 0xFF90A7BE);
+        win_text(37, 317, "?", 0xFF90A7BE, 1);
+        win_text(57, 314, "Aide", 0xFF9BB0C3, 1);
+        win_rounded_rect(18, height - 108, 169, 82, 10, 0xFF1B2A3D);
+        win_circle(40, height - 80, 5, 0xFF25C5A7);
+        win_text(55, height - 87, "LOCAL ET PRIVE", 0xFFD8E5EF, 1);
+        win_text(31, height - 55, "OpenVPN 3 Linux", 0xFF8DA4BC, 1);
+        let next : int = page;
+        if (win_clicked() != 0) {
+            if (Engine.UIComponents.hit(win_mx(), win_my(), 18, 145, 169, 41) != 0) { next = 0; }
+            if (Engine.UIComponents.hit(win_mx(), win_my(), 18, 198, 169, 41) != 0) { next = 1; }
+            if (Engine.UIComponents.hit(win_mx(), win_my(), 18, 251, 169, 41) != 0) { next = 2; }
+            if (Engine.UIComponents.hit(win_mx(), win_my(), 18, 304, 169, 41) != 0) { next = 3; }
+        }
+        return next;
+    }
+
+    pub fn card(x : int, y : int, w : int, h : int) -> int {
+        win_shadow_rect(x, y, w, h, 14, 14, 0x42000000);
+        return Engine.UIComponents.card(x, y, w, h, 14, 0xFF1B2B40, 0xFF34485D);
+    }
+
+    pub fn heading(x : int, y : int, text : str) -> int {
+        return Engine.Typography.draw_heading(x, y, text, 2, 0xFFF0F7FC);
+    }
+
+    pub fn status(x : int, y : int, state : int) -> int {
+        if (state == 3) {
+            return Engine.StatusPillUI.draw_status_pill(x, y, "VPN CONNECTE", 0xFF2BE0B3, 0xFF153F3D, 0xFFDCF9F1);
+        }
+        if (state == 0) {
+            return Engine.StatusPillUI.draw_status_pill(x, y, "CLIENT ABSENT", 0xFFFF7272, 0xFF493038, 0xFFFFE7CB);
+        }
+        if (state == 5) {
+            return Engine.StatusPillUI.draw_status_pill(x, y, "SERVICE ERREUR", 0xFFFF7272, 0xFF493038, 0xFFFFE7CB);
+        }
+        if (state == 6) {
+            return Engine.StatusPillUI.draw_status_pill(x, y, "ROUTE HORS VPN", 0xFFFF7272, 0xFF493038, 0xFFFFE7CB);
+        }
+        if (state == 2) {
+            return Engine.StatusPillUI.draw_status_pill(x, y, "CONNEXION...", 0xFFF4AE61, 0xFF49382F, 0xFFFFE7CB);
+        }
+        if (state == 4) {
+            return Engine.StatusPillUI.draw_status_pill(x, y, "EN PAUSE", 0xFFF4AE61, 0xFF49382F, 0xFFFFE7CB);
+        }
+        return Engine.StatusPillUI.draw_status_pill(x, y, "HORS LIGNE", 0xFFF4AE61, 0xFF49382F, 0xFFFFE7CB);
+    }
+
+    pub fn hero(x : int, y : int, w : int, state : int) -> int {
+        win_shadow_rect(x, y, w, 174, 18, 18, 0x50000000);
+        win_gradient_rect(x, y, w, 174, 0xFF173B4C, 0xFF145953, 0);
+        win_rounded_rect(x + 1, y + 1, w - 2, 172, 17, 0x331A7F72);
+        win_text(x + 28, y + 23, "VOTRE CONNEXION VPN", 0xFF9FE8D8, 1);
+        if (state == 3) {
+            Engine.Typography.draw_heading(x + 28, y + 52, "Tunnel connecte", 2, 0xFFFFFFFF);
+            win_text(x + 28, y + 105, "OpenVPN 3 signale : Client connected", 0xFFD1F3EA, 1);
+        } else if (state == 2) {
+            Engine.Typography.draw_heading(x + 28, y + 52, "Connexion en cours", 2, 0xFFFFFFFF);
+            win_text(x + 28, y + 105, "Verifiez les demandes d'authentification.", 0xFFD1F3EA, 1);
+        } else if (state == 4) {
+            Engine.Typography.draw_heading(x + 28, y + 52, "Tunnel en pause", 2, 0xFFFFFFFF);
+            win_text(x + 28, y + 105, "Reprenez la session pour relancer le tunnel.", 0xFFD1F3EA, 1);
+        } else if (state == 5) {
+            Engine.Typography.draw_heading(x + 28, y + 52, "Service indisponible", 2, 0xFFFFFFFF);
+            win_text(x + 28, y + 105, "Consultez le diagnostic OpenVPN 3.", 0xFFD1F3EA, 1);
+        } else if (state == 6) {
+            Engine.Typography.draw_heading(x + 28, y + 52, "Route hors VPN", 2, 0xFFFFFFFF);
+            win_text(x + 28, y + 105, "Le tunnel est actif, mais l'audit du mode echoue.", 0xFFD1F3EA, 1);
+        } else {
+            Engine.Typography.draw_heading(x + 28, y + 52, "Pret a vous connecter", 2, 0xFFFFFFFF);
+            win_text(x + 28, y + 105, "Importez un profil puis lancez le tunnel.", 0xFFD1F3EA, 1);
+        }
+        win_ring(x + w - 90, y + 86, 45, 5, 0x559CF1D9);
+        win_ring(x + w - 90, y + 86, 33, 2, 0xFF88E8D0);
+        win_circle(x + w - 90, y + 86, 12, 0xFF30D1AD);
+        win_text(x + 28, y + 143, "OpenVPN 3 Linux", 0xFFBDEDE1, 1);
+        return 1;
+    }
+
+    pub fn action(x : int, y : int, w : int, label : str, kind : int) -> int {
+        let bg : int = 0xFF2B4159;
+        let hover : int = 0xFF3C6175;
+        if (kind == 1) { bg = 0xFF15A98F; hover = 0xFF20CDB0; }
+        if (kind == 2) { bg = 0xFF5B3845; hover = 0xFF8F4555; }
+        return Engine.UIComponents.pill_button(x, y, w, 40, label, bg, hover, 0xFFFFFFFF, win_clicked());
+    }
+
+    pub fn number(x : int, y : int, value : int, color : int) -> int {
+        let v : int = value;
+        if (v < 0) { v = 0; }
+        let divisor : int = 100000000;
+        let started : int = 0;
+        let position : int = x;
+        while (divisor > 0) {
+            let digit : int = (v / divisor) % 10;
+            if (digit != 0 || started != 0 || divisor == 1) {
+                win_text(position, y, win_key_char(48 + digit), color, 2);
+                position = position + 17;
+                started = 1;
+            }
+            divisor = divisor / 10;
+        }
+        return position;
+    }
+
+    pub fn metric(x : int, y : int, w : int, title : str, value : int,
+                  old1 : int, old2 : int, old3 : int, accent : int) -> int {
+        card(x, y, w, 140);
+        win_circle(x + 24, y + 25, 5, accent);
+        win_text(x + 39, y + 18, title, 0xFF9CB3C9, 1);
+        let end_x : int = number(x + 20, y + 52, value, 0xFFF2F8FC);
+        win_text(end_x + 8, y + 61, "B/s", 0xFF9CB3C9, 1);
+        win_line(x + 20, y + 112, x + w - 20, y + 112, 1, 0xFF34485D);
+        let limit : int = 10000000;
+        let p0 : int = old3 / 200000;
+        let p1 : int = old2 / 200000;
+        let p2 : int = old1 / 200000;
+        let p3 : int = value / 200000;
+        if (p0 > 50) { p0 = 50; }
+        if (p1 > 50) { p1 = 50; }
+        if (p2 > 50) { p2 = 50; }
+        if (p3 > 50) { p3 = 50; }
+        let gap : int = (w - 44) / 3;
+        Engine.Charts.sparkline_segment(x + 22, y + 128 - p0, x + 22 + gap, y + 128 - p1, accent);
+        Engine.Charts.sparkline_segment(x + 22 + gap, y + 128 - p1, x + 22 + gap * 2, y + 128 - p2, accent);
+        Engine.Charts.sparkline_segment(x + 22 + gap * 2, y + 128 - p2, x + w - 22, y + 128 - p3, accent);
+        return 1;
+    }
+
+    pub fn throughput_bar(x : int, y : int, w : int, value : int, accent : int) -> int {
+        let milli : int = value / 10000;
+        if (milli > 1000) { milli = 1000; }
+        return Engine.UIComponents.progress_bar(x, y, w, 10, milli, 0xFF34485D, accent);
+    }
+
+    pub fn profile_row(x : int, y : int, w : int, path : str, selected : int) -> int {
+        let bg : int = 0xFF24384E;
+        if (selected != 0) { bg = 0xFF1D605C; }
+        if (Engine.UIComponents.hit(win_mx(), win_my(), x, y, w, 46) != 0) { bg = 0xFF31536A; }
+        win_rounded_rect(x, y, w, 46, 8, bg);
+        let label : str = path;
+        if (STR.LEN(path) > 68) { label = STR.SLICE(path, 0, 68); }
+        win_text(x + 14, y + 15, label, 0xFFE7F2F9, 1);
+        if (win_clicked() != 0 && Engine.UIComponents.hit(win_mx(), win_my(), x, y, w, 46) != 0) { return 1; }
+        return 0;
+    }
+}
