@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Phoenix OpenVPN
+Comment=Gestion des sessions OpenVPN 3 Linux
+Exec="@APP_DIR@/launch.sh"
+Icon=network-vpn
+Terminal=false
+Categories=Network;
+StartupNotify=true

@@ -1,0 +1,51 @@
+import "../backend.phx";
+
+fn await_action() -> int {
+    let i : int = 0;
+    while (i < 80) {
+        let code : str = Phoenix.Backend.action_code();
+        if (STR.EQ(code, "running") == 0) {
+            if (STR.EQ(code, "0") != 0) { return 1; }
+            return 0;
+        }
+        system("sleep 0.05");
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn main() -> int {
+    if (Phoenix.Backend.init() != 0) { printf("FAIL init\n"); return 1; }
+    if (Phoenix.Backend.contains("bonjour monde", "monde") == 0) { printf("FAIL contains\n"); return 1; }
+    if (STR.EQ(Phoenix.Backend.first_line("alpha\nbeta"), "alpha") == 0) { printf("FAIL first_line\n"); return 1; }
+    if (STR.EQ(Phoenix.Backend.line_at("a\nb\nc", 1), "b") == 0) { printf("FAIL line_at\n"); return 1; }
+    Phoenix.Backend.scan();
+    if (Phoenix.Backend.contains(Phoenix.Backend.discovered(), "sample.ovpn") == 0) { printf("FAIL scan\n"); return 1; }
+    if (Phoenix.Backend.choose_file() == 0 || await_action() == 0) { printf("FAIL choose_file\n"); return 1; }
+    if (STR.EQ(Phoenix.Backend.selected(), "sample.ovpn") == 0) { printf("FAIL selected file\n"); return 1; }
+    if (Phoenix.Backend.enter_path() == 0 || await_action() == 0) { printf("FAIL enter_path\n"); return 1; }
+    if (STR.EQ(Phoenix.Backend.selected(), "sample.ovpn") == 0) { printf("FAIL selected path\n"); return 1; }
+    Phoenix.Backend.select("missing.ovpn");
+    if (Phoenix.Backend.import_selected() == 0 || STR.EQ(Phoenix.Backend.action_code(), "1") == 0) { printf("FAIL invalid profile\n"); return 1; }
+    Phoenix.Backend.select("sample.ovpn");
+    if (Phoenix.Backend.import_selected() == 0 || await_action() == 0) { printf("FAIL import\n"); return 1; }
+    Phoenix.Backend.commit_profile();
+    if (STR.LEN(Phoenix.Backend.profile()) == 0) { printf("FAIL profile\n"); return 1; }
+    if (Phoenix.Backend.import_selected() == 0 || await_action() == 0) { printf("FAIL duplicate import\n"); return 1; }
+    if (Phoenix.Backend.connect() == 0 || await_action() == 0) { printf("FAIL connect\n"); return 1; }
+    if (Phoenix.Backend.status() != 3) { printf("FAIL connected status\n"); return 1; }
+    if (Phoenix.Backend.pause() == 0 || await_action() == 0) { printf("FAIL pause\n"); return 1; }
+    if (Phoenix.Backend.status() != 4) { printf("FAIL paused status\n"); return 1; }
+    if (Phoenix.Backend.resume() == 0 || await_action() == 0) { printf("FAIL resume\n"); return 1; }
+    if (Phoenix.Backend.status() != 3) { printf("FAIL resumed status\n"); return 1; }
+    if (Phoenix.Backend.disconnect() == 0 || await_action() == 0) { printf("FAIL disconnect\n"); return 1; }
+    if (Phoenix.Backend.status() != 1) { printf("FAIL disconnected status\n"); return 1; }
+    if (Phoenix.Backend.route_ok() != 0 || Phoenix.Backend.ipv6_safe() != 0) { printf("FAIL route audit\n"); return 1; }
+    if (Phoenix.Backend.internet_enabled() != 0) { printf("FAIL networking enabled\n"); return 1; }
+    if (Phoenix.Backend.internet_off() == 0 || await_action() == 0) { printf("FAIL internet off\n"); return 1; }
+    if (Phoenix.Backend.internet_enabled() == 0) { printf("FAIL networking disabled\n"); return 1; }
+    if (Phoenix.Backend.internet_on() == 0 || await_action() == 0) { printf("FAIL internet on\n"); return 1; }
+    if (Phoenix.Backend.internet_enabled() != 0) { printf("FAIL networking restored\n"); return 1; }
+    printf("PASS backend\n");
+    return 0;
+}
